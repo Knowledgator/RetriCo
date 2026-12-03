@@ -68,11 +68,9 @@ class GLiNEREngine:
 
     def _load_model(self):
         if self._model is None:
-            from gliner import GLiNER
-            logger.info(f"Loading GLiNER model: {self.model_name}")
-            self._model = GLiNER.from_pretrained(self.model_name)
-            if self.device != "cpu":
-                self._model = self._model.to(self.device)
+            # Imported lazily: the modeling package imports processors.
+            from ..modeling.model_loader import load_gliner
+            self._model = load_gliner(self.model_name, device=self.device)
 
     def extract(
         self,

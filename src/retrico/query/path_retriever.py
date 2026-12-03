@@ -101,7 +101,13 @@ class PathRetrieverProcessor(BaseRetriever):
                     continue
                 head_node = (nodes_list[i] or {}) if i < len(nodes_list) else {}
                 tail_node = (nodes_list[i + 1] or {}) if i + 1 < len(nodes_list) else {}
+                # Paths may traverse an edge against its direction; trust the
+                # store's edge endpoints over the traversal order.
+                if rel.get("head") and rel.get("head") == tail_node.get("id"):
+                    head_node, tail_node = tail_node, head_node
                 rel_kwargs = {
+                    "head_id": head_node.get("id") or None,
+                    "tail_id": tail_node.get("id") or None,
                     "head_text": head_node.get("label", "") or head_node.get("id", ""),
                     "tail_text": tail_node.get("label", "") or tail_node.get("id", ""),
                     "relation_type": rel.get("type", ""),

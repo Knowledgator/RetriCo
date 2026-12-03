@@ -7,6 +7,7 @@ import logging
 from ..core.base import BaseProcessor
 from ..core.registry import query_registry
 from ..models.graph import Subgraph
+from .base_retriever import is_relation_chunk
 from ..models.entity import Entity
 from ..models.relation import Relation
 from ..models.document import Chunk
@@ -202,14 +203,15 @@ def _dedup_entities(entities: List[Entity]) -> List[Entity]:
 
 
 def _dedup_chunks(chunks: List[Chunk]) -> List[Chunk]:
-    """Deduplicate chunks by id."""
-    seen = set()
-    result = []
+    """Deduplicate chunks by id.
+
+    A directly matched copy wins over one fetched as a relation's source.
+    """
+    by_id: Dict[str, Chunk] = {}
     for c in chunks:
-        if c.id not in seen:
-            seen.add(c.id)
-            result.append(c)
-    return result
+        if c.id not in by_id or (is_relation_chunk(by_id[c.id]) and not is_relation_chunk(c)):
+            by_id[c.id] = c
+    return list(by_id.values())
 
 
 def _filter_relations(
@@ -217,18 +219,21 @@ def _filter_relations(
 ) -> List[Relation]:
     """Keep relations where both head and tail are in the entity labels set.
 
-    Also deduplicates by (head_text, tail_text, relation_type).
+    Also deduplicates by (head_text, tail_text, relation_type), merging the
+    source chunk IDs of duplicates.
     """
-    seen = set()
-    result = []
+    by_key: Dict[tuple, Relation] = {}
     for r in relations:
-        key = (r.head_text, r.tail_text, r.relation_type)
-        if key in seen:
+        if r.head_text not in entity_labels or r.tail_text not in entity_labels:
             continue
-        if r.head_text in entity_labels and r.tail_text in entity_labels:
-            seen.add(key)
-            result.append(r)
-    return result
+        key = (r.head_text, r.tail_text, r.relation_type)
+        first = by_key.get(key)
+        if first is None:
+            by_key[key] = r
+        elif set(r.chunk_id) - set(first.chunk_id):
+            merged = list(dict.fromkeys([*first.chunk_id, *r.chunk_id]))
+            by_key[key] = first.model_copy(update={"chunk_id": merged})
+    return list(by_key.values())
 
 
 @query_registry.register("fusion")

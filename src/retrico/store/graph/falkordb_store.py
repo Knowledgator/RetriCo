@@ -276,17 +276,19 @@ class FalkorDBGraphStore(BaseGraphStore):
             {where1}
             RETURN type(r) as relation_type, r.score as score, t.id as target_id,
                    t.label as target_label, r.chunk_id as chunk_id,
-                   r.start_date as start_date, r.end_date as end_date
+                   r.start_date as start_date, r.end_date as end_date,
+                   'outgoing' as direction
             UNION
             MATCH (s:Entity)-[r]->(e:Entity {{id: $id}})
             WHERE NOT type(r) = 'MENTIONED_IN'{where2_extra}
             RETURN type(r) as relation_type, r.score as score, s.id as target_id,
                    s.label as target_label, r.chunk_id as chunk_id,
-                   r.start_date as start_date, r.end_date as end_date
+                   r.start_date as start_date, r.end_date as end_date,
+                   'incoming' as direction
             """,
             params,
         )
-        columns = ["relation_type", "score", "target_id", "target_label", "chunk_id", "start_date", "end_date"]
+        columns = ["relation_type", "score", "target_id", "target_label", "chunk_id", "start_date", "end_date", "direction"]
         results = []
         for row in rows:
             rec = dict(zip(columns, row))
@@ -487,7 +489,8 @@ class FalkorDBGraphStore(BaseGraphStore):
             MATCH (s:Entity {id: $source})-[r1]->(mid:Entity)<-[r2]-(t:Entity {id: $target})
             WHERE NOT type(r1) = 'MENTIONED_IN' AND NOT type(r2) = 'MENTIONED_IN'
             RETURN s, mid, t, type(r1) AS t1, r1.score AS s1, type(r2) AS t2, r2.score AS s2,
-                   r1.start_date AS sd1, r1.end_date AS ed1, r2.start_date AS sd2, r2.end_date AS ed2
+                   r1.start_date AS sd1, r1.end_date AS ed1, r2.start_date AS sd2, r2.end_date AS ed2,
+                   r1.chunk_id AS c1, r2.chunk_id AS c2
             LIMIT 3
             """,
             {"source": source_id, "target": target_id},
@@ -497,9 +500,11 @@ class FalkorDBGraphStore(BaseGraphStore):
             for row in rows:
                 nodes = [_node_to_dict(row[0]), _node_to_dict(row[1]), _node_to_dict(row[2])]
                 rels = [
-                    _build_rel_dict(row[3], row[4], row[7] if len(row) > 7 else None, row[8] if len(row) > 8 else None),
-                    _build_rel_dict(row[5], row[6], row[9] if len(row) > 9 else None, row[10] if len(row) > 10 else None),
+                    _build_rel_dict(row[3], row[4], row[7] if len(row) > 7 else None, row[8] if len(row) > 8 else None, row[11] if len(row) > 11 else None),
+                    _build_rel_dict(row[5], row[6], row[9] if len(row) > 9 else None, row[10] if len(row) > 10 else None, row[12] if len(row) > 12 else None),
                 ]
+                # This edge points against the traversal order
+                rels[1]["head"], rels[1]["tail"] = nodes[2].get("id"), nodes[1].get("id")
                 results.append({"nodes": nodes, "rels": rels})
             return results
 
@@ -509,7 +514,8 @@ class FalkorDBGraphStore(BaseGraphStore):
             MATCH (s:Entity {id: $source})<-[r1]-(mid:Entity)-[r2]->(t:Entity {id: $target})
             WHERE NOT type(r1) = 'MENTIONED_IN' AND NOT type(r2) = 'MENTIONED_IN'
             RETURN s, mid, t, type(r1) AS t1, r1.score AS s1, type(r2) AS t2, r2.score AS s2,
-                   r1.start_date AS sd1, r1.end_date AS ed1, r2.start_date AS sd2, r2.end_date AS ed2
+                   r1.start_date AS sd1, r1.end_date AS ed1, r2.start_date AS sd2, r2.end_date AS ed2,
+                   r1.chunk_id AS c1, r2.chunk_id AS c2
             LIMIT 3
             """,
             {"source": source_id, "target": target_id},
@@ -519,9 +525,11 @@ class FalkorDBGraphStore(BaseGraphStore):
             for row in rows:
                 nodes = [_node_to_dict(row[0]), _node_to_dict(row[1]), _node_to_dict(row[2])]
                 rels = [
-                    _build_rel_dict(row[3], row[4], row[7] if len(row) > 7 else None, row[8] if len(row) > 8 else None),
-                    _build_rel_dict(row[5], row[6], row[9] if len(row) > 9 else None, row[10] if len(row) > 10 else None),
+                    _build_rel_dict(row[3], row[4], row[7] if len(row) > 7 else None, row[8] if len(row) > 8 else None, row[11] if len(row) > 11 else None),
+                    _build_rel_dict(row[5], row[6], row[9] if len(row) > 9 else None, row[10] if len(row) > 10 else None, row[12] if len(row) > 12 else None),
                 ]
+                # This edge points against the traversal order
+                rels[0]["head"], rels[0]["tail"] = nodes[1].get("id"), nodes[0].get("id")
                 results.append({"nodes": nodes, "rels": rels})
             return results
 
@@ -537,7 +545,7 @@ class FalkorDBGraphStore(BaseGraphStore):
                     MATCH (s:Entity {id: $source})-[r]->(t:Entity {id: $target})
                     WHERE NOT type(r) = 'MENTIONED_IN'
                     RETURN s, t, type(r) AS rtype, r.score AS rscore,
-                           r.start_date AS sd, r.end_date AS ed
+                           r.start_date AS sd, r.end_date AS ed, r.chunk_id AS cid
                     LIMIT 1
                     """,
                     {"source": source_id, "target": target_id},
@@ -545,14 +553,15 @@ class FalkorDBGraphStore(BaseGraphStore):
                 if rows:
                     row = rows[0]
                     return [{"nodes": [_node_to_dict(row[0]), _node_to_dict(row[1])],
-                             "rels": [_build_rel_dict(row[2], row[3], row[4] if len(row) > 4 else None, row[5] if len(row) > 5 else None)]}]
+                             "rels": [_build_rel_dict(row[2], row[3], row[4] if len(row) > 4 else None, row[5] if len(row) > 5 else None, row[6] if len(row) > 6 else None)]}]
             elif length == 2:
                 rows = self._run(
                     """
                     MATCH (s:Entity {id: $source})-[r1]->(m:Entity)-[r2]->(t:Entity {id: $target})
                     WHERE NOT type(r1) = 'MENTIONED_IN' AND NOT type(r2) = 'MENTIONED_IN'
                     RETURN s, m, t, type(r1) AS t1, r1.score AS s1, type(r2) AS t2, r2.score AS s2,
-                           r1.start_date AS sd1, r1.end_date AS ed1, r2.start_date AS sd2, r2.end_date AS ed2
+                           r1.start_date AS sd1, r1.end_date AS ed1, r2.start_date AS sd2, r2.end_date AS ed2,
+                   r1.chunk_id AS c1, r2.chunk_id AS c2
                     LIMIT 1
                     """,
                     {"source": source_id, "target": target_id},
@@ -560,8 +569,8 @@ class FalkorDBGraphStore(BaseGraphStore):
                 if rows:
                     row = rows[0]
                     return [{"nodes": [_node_to_dict(row[0]), _node_to_dict(row[1]), _node_to_dict(row[2])],
-                             "rels": [_build_rel_dict(row[3], row[4], row[7] if len(row) > 7 else None, row[8] if len(row) > 8 else None),
-                                      _build_rel_dict(row[5], row[6], row[9] if len(row) > 9 else None, row[10] if len(row) > 10 else None)]}]
+                             "rels": [_build_rel_dict(row[3], row[4], row[7] if len(row) > 7 else None, row[8] if len(row) > 8 else None, row[11] if len(row) > 11 else None),
+                                      _build_rel_dict(row[5], row[6], row[9] if len(row) > 9 else None, row[10] if len(row) > 10 else None, row[12] if len(row) > 12 else None)]}]
             elif length == 3:
                 rows = self._run(
                     """
@@ -574,7 +583,8 @@ class FalkorDBGraphStore(BaseGraphStore):
                            type(r3) AS t3, r3.score AS s3,
                            r1.start_date AS sd1, r1.end_date AS ed1,
                            r2.start_date AS sd2, r2.end_date AS ed2,
-                           r3.start_date AS sd3, r3.end_date AS ed3
+                           r3.start_date AS sd3, r3.end_date AS ed3,
+                           r1.chunk_id AS c1, r2.chunk_id AS c2, r3.chunk_id AS c3
                     LIMIT 1
                     """,
                     {"source": source_id, "target": target_id},
@@ -583,9 +593,9 @@ class FalkorDBGraphStore(BaseGraphStore):
                     row = rows[0]
                     return [{"nodes": [_node_to_dict(row[0]), _node_to_dict(row[1]),
                                        _node_to_dict(row[2]), _node_to_dict(row[3])],
-                             "rels": [_build_rel_dict(row[4], row[5], row[10] if len(row) > 10 else None, row[11] if len(row) > 11 else None),
-                                      _build_rel_dict(row[6], row[7], row[12] if len(row) > 12 else None, row[13] if len(row) > 13 else None),
-                                      _build_rel_dict(row[8], row[9], row[14] if len(row) > 14 else None, row[15] if len(row) > 15 else None)]}]
+                             "rels": [_build_rel_dict(row[4], row[5], row[10] if len(row) > 10 else None, row[11] if len(row) > 11 else None, row[16] if len(row) > 16 else None),
+                                      _build_rel_dict(row[6], row[7], row[12] if len(row) > 12 else None, row[13] if len(row) > 13 else None, row[17] if len(row) > 17 else None),
+                                      _build_rel_dict(row[8], row[9], row[14] if len(row) > 14 else None, row[15] if len(row) > 15 else None, row[18] if len(row) > 18 else None)]}]
             else:
                 # length 4: use variable-length but only return endpoint + count
                 rows = self._run(
@@ -1051,13 +1061,17 @@ def _date_filter_parts_falkor(active_after: Optional[str], active_before: Option
     return " AND ".join(parts)
 
 
-def _build_rel_dict(rel_type, score, start_date=None, end_date=None) -> Dict[str, Any]:
-    """Build a relation dict with optional date fields."""
+def _build_rel_dict(
+    rel_type, score, start_date=None, end_date=None, chunk_id=None,
+) -> Dict[str, Any]:
+    """Build a relation dict with optional date and source chunk fields."""
     d: Dict[str, Any] = {"type": rel_type, "score": score}
     if start_date is not None:
         d["start_date"] = start_date
     if end_date is not None:
         d["end_date"] = end_date
+    if chunk_id is not None:
+        d["chunk_id"] = chunk_id
     return d
 
 

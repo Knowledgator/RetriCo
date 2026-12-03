@@ -108,9 +108,13 @@ class KeywordRetrieverProcessor(BaseProcessor):
                 continue
             head_id = rel_dict.get("head", "")
             tail_id = rel_dict.get("tail", "")
+            chunk_id = rel_dict.get("chunk_id")
             sg_relations.append(Relation(
+                chunk_id=chunk_id if isinstance(chunk_id, (list, str)) else [],
                 head_text=id_to_label.get(head_id, head_id),
                 tail_text=id_to_label.get(tail_id, tail_id),
+                head_id=head_id or None,
+                tail_id=tail_id or None,
                 relation_type=rel_dict.get("type", ""),
                 score=rel_dict.get("score", 0.0) or 0.0,
             ))

@@ -1,6 +1,6 @@
 """Configuration builders for graph-building and query pipelines."""
 
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 import yaml
 from pathlib import Path
@@ -381,6 +381,94 @@ class _EmbedderMixin:
             **extra,
         }
         return self
+
+class _TripletFilterMixin:
+    """Adds triplet_filter() and emits its DAG node.
+
+    Hosts must define ``_triplet_filter_config``.
+    """
+
+    _triplet_filter_config: Optional[Dict[str, Any]]
+
+    def triplet_filter(
+        self,
+        method: str = "gliclass",
+        model_name: str = None,
+        score_threshold: float = None,
+        top_k: int = None,
+        batch_size: int = None,
+        min_triplets: int = 0,
+        prune_entities: str = "orphaned",
+        on_error: str = "raise",
+        **kwargs,
+    ):
+        """Keep only triplets relevant to the query, before chunk retrieval.
+
+        Args:
+            method: Backend — "gliclass", "cross_encoder", "triplet_embedding",
+                or a name registered with ``retrico.register_triplet_filter``.
+            model_name: Backend model; the backend default is used if omitted.
+            score_threshold: Drop triplets scoring below this value
+                (default: 0.5 for gliclass, none for the other backends).
+            top_k: Max triplets to keep, 0 = all (default: 20 for
+                cross_encoder and triplet_embedding unless
+                ``score_threshold`` is set, otherwise all).
+            batch_size: Model inputs per forward pass.
+            min_triplets: Always keep at least this many triplets.
+            prune_entities: "orphaned" drops entities left without relations,
+                "none" keeps all entities.
+            on_error: "raise" or "passthrough".
+            **kwargs: Backend options, e.g. ``triplets_per_call`` (gliclass),
+                ``device``, ``prompt``, ``verbalizer``, ``template``.
+        """
+        config: Dict[str, Any] = {
+            "method": method,
+            "min_triplets": min_triplets,
+            "prune_entities": prune_entities,
+            "on_error": on_error,
+        }
+        optional = {
+            "model_name": model_name,
+            "score_threshold": score_threshold,
+            "top_k": top_k,
+            "batch_size": batch_size,
+        }
+        config.update({k: v for k, v in optional.items() if v is not None})
+        config.update(kwargs)
+        self._triplet_filter_config = config
+        return self
+
+    def _append_triplet_filter(
+        self,
+        nodes: List[Dict[str, Any]],
+        requires: List[str],
+        subgraph_source: str,
+        entity_source: Optional[str],
+        entity_requires: List[str],
+    ) -> Tuple[List[str], str]:
+        """Append the filter node if configured.
+
+        Returns the ``(requires, subgraph_source)`` downstream nodes should use.
+        """
+        if self._triplet_filter_config is None:
+            return requires, subgraph_source
+        inputs = {
+            "query": {"source": "$input", "fields": "query"},
+            "query_embedding": {"source": "$input", "fields": "query_embedding"},
+            "subgraph": {"source": subgraph_source, "fields": "subgraph"},
+        }
+        if entity_source is not None:
+            inputs["entities"] = {"source": entity_source, "fields": "entities"}
+        nodes.append({
+            "id": "triplet_filter",
+            "processor": "triplet_filter",
+            "requires": list(dict.fromkeys([*requires, *entity_requires])),
+            "inputs": inputs,
+            "output": {"key": "triplet_filter_result"},
+            "config": self._triplet_filter_config,
+        })
+        return ["triplet_filter"], "triplet_filter_result"
+
 
 class _ChunkTailMixin:
     """Adds chunk_reranker() and the shared chunk → rerank → reason DAG tail.
@@ -970,7 +1058,7 @@ class RetriCoIngest(_BuilderBase, _GraphWriterMixin, _EmbedderMixin):
         return self._build_result(nodes)
 
 
-class RetriCoSearch(_BuilderBase, _LinkerMixin, _ChunkTailMixin):
+class RetriCoSearch(_BuilderBase, _LinkerMixin, _TripletFilterMixin, _ChunkTailMixin):
     """Declarative builder for query pipeline configs.
 
     Usage::
@@ -994,6 +1082,7 @@ class RetriCoSearch(_BuilderBase, _LinkerMixin, _ChunkTailMixin):
         self._retriever_nodes: List[Dict[str, Any]] = []  # [{"type": str, "config": dict}]
         self._fusion_config: Optional[Dict[str, Any]] = None
         self._chunk_config: Optional[Dict[str, Any]] = None
+        self._triplet_filter_config: Optional[Dict[str, Any]] = None
         self._reranker_config: Optional[Dict[str, Any]] = None
         self._reasoner_config: Optional[Dict[str, Any]] = None
         self._kg_scorer_config: Optional[Dict[str, Any]] = None
@@ -1148,8 +1237,8 @@ class RetriCoSearch(_BuilderBase, _LinkerMixin, _ChunkTailMixin):
         entity_types: List[str] = None,
         relation_types: List[str] = None,
         max_tool_rounds: int = 3,
-        chunk_source: str = "entity",
         store_config: BaseStoreConfig = None,
+        chunk_source: str = "entity",
         **kwargs,
     ) -> "RetriCoSearch":
         config = self._effective_store_flat(store_config, **kwargs)
@@ -1175,8 +1264,8 @@ class RetriCoSearch(_BuilderBase, _LinkerMixin, _ChunkTailMixin):
         self,
         max_path_length: int = 5,
         top_k: int = 3,
-        chunk_source: str = "entity",
         store_config: BaseStoreConfig = None,
+        chunk_source: str = "entity",
         **kwargs,
     ) -> "RetriCoSearch":
         config = self._effective_store_flat(store_config, **kwargs)
@@ -1288,9 +1377,14 @@ class RetriCoSearch(_BuilderBase, _LinkerMixin, _ChunkTailMixin):
         max_chunks: int = 0,
         chunk_entity_source: str = "all",
         store_config: BaseStoreConfig = None,
+        chunk_source: str = "entity",
         **kwargs,
     ) -> "RetriCoSearch":
-        self._chunk_config = {"max_chunks": max_chunks, "chunk_entity_source": chunk_entity_source}
+        self._chunk_config = {
+            "max_chunks": max_chunks,
+            "chunk_entity_source": chunk_entity_source,
+            "chunk_source": chunk_source,
+        }
         if store_config is not None:
             self._chunk_config.update(store_config.to_flat_dict())
         store_kw = extract_store_kwargs(kwargs)
@@ -1416,13 +1510,16 @@ class RetriCoSearch(_BuilderBase, _LinkerMixin, _ChunkTailMixin):
                 "config": self._kg_scorer_config,
             })
 
+            chunk_requires, subgraph_source = self._append_triplet_filter(
+                nodes, ["kg_scorer"], "kg_scorer_result", "parser_result", ["query_parser"],
+            )
             chunk_inputs = {
-                "subgraph": {"source": "kg_scorer_result", "fields": "subgraph"},
+                "subgraph": {"source": subgraph_source, "fields": "subgraph"},
             }
             if self._chunk_config.get("chunk_entity_source") not in ("all", "both", None):
-                chunk_inputs["scored_triples"] = {"source": "kg_scorer_result", "fields": "scored_triples"}
+                chunk_inputs["scored_triples"] = {"source": subgraph_source, "fields": "scored_triples"}
 
-            self._append_chunk_tail(nodes, ["kg_scorer"], chunk_inputs)
+            self._append_chunk_tail(nodes, chunk_requires, chunk_inputs)
 
             return self._build_result(nodes)
 
@@ -1549,6 +1646,10 @@ class RetriCoSearch(_BuilderBase, _LinkerMixin, _ChunkTailMixin):
             subgraph_source = "fusion_result"
             chunk_requires = ["fusion"]
 
+        chunk_requires, subgraph_source = self._append_triplet_filter(
+            nodes, chunk_requires, subgraph_source, entity_source, entity_requires,
+        )
+
         self._append_chunk_tail(
             nodes,
             chunk_requires,
@@ -1579,7 +1680,7 @@ class RetriCoSearch(_BuilderBase, _LinkerMixin, _ChunkTailMixin):
         return self._build_result(nodes)
 
 
-class RetriCoFusedSearch(_BuilderBase, _LinkerMixin, _ChunkTailMixin):
+class RetriCoFusedSearch(_BuilderBase, _LinkerMixin, _TripletFilterMixin, _ChunkTailMixin):
     """Wrapper that combines multiple ``RetriCoSearch`` instances into a fused pipeline.
 
     Each sub-builder defines one retrieval strategy.  ``RetriCoFusedSearch``
@@ -1631,6 +1732,7 @@ class RetriCoFusedSearch(_BuilderBase, _LinkerMixin, _ChunkTailMixin):
         self._linker_config: Optional[Dict[str, Any]] = None
         self._has_linker: bool = False
         self._chunk_config: Optional[Dict[str, Any]] = None
+        self._triplet_filter_config: Optional[Dict[str, Any]] = None
         self._reranker_config: Optional[Dict[str, Any]] = None
         self._reasoner_config: Optional[Dict[str, Any]] = None
         self._kg_scorer_config: Optional[Dict[str, Any]] = None
@@ -1688,9 +1790,14 @@ class RetriCoFusedSearch(_BuilderBase, _LinkerMixin, _ChunkTailMixin):
         max_chunks: int = 0,
         chunk_entity_source: str = "all",
         store_config: BaseStoreConfig = None,
+        chunk_source: str = "entity",
         **kwargs,
     ) -> "RetriCoFusedSearch":
-        self._chunk_config = {"max_chunks": max_chunks, "chunk_entity_source": chunk_entity_source}
+        self._chunk_config = {
+            "max_chunks": max_chunks,
+            "chunk_entity_source": chunk_entity_source,
+            "chunk_source": chunk_source,
+        }
         if store_config is not None:
             self._chunk_config.update(store_config.to_flat_dict())
         store_kw = extract_store_kwargs(kwargs)
@@ -1744,6 +1851,12 @@ class RetriCoFusedSearch(_BuilderBase, _LinkerMixin, _ChunkTailMixin):
 
     def get_config(self) -> Dict[str, Any]:
         """Build configuration dict by collecting retriever nodes from all sub-builders."""
+        if any(b._triplet_filter_config is not None for b in self._sub_builders):
+            raise ValueError(
+                "triplet_filter() on a sub-builder has no effect. "
+                "Call .triplet_filter() on the RetriCoFusedSearch instead."
+            )
+
         # Collect all retriever nodes from sub-builders
         all_retriever_nodes = [
             node
@@ -1882,11 +1995,14 @@ class RetriCoFusedSearch(_BuilderBase, _LinkerMixin, _ChunkTailMixin):
             "config": self._fusion_config,
         })
 
-        # Chunk retriever → [chunk reranker] → [reasoner]
+        # [Triplet filter] → chunk retriever → [chunk reranker] → [reasoner]
+        chunk_requires, subgraph_source = self._append_triplet_filter(
+            nodes, ["fusion"], "fusion_result", entity_source, entity_requires,
+        )
         self._append_chunk_tail(
             nodes,
-            ["fusion"],
-            {"subgraph": {"source": "fusion_result", "fields": "subgraph"}},
+            chunk_requires,
+            {"subgraph": {"source": subgraph_source, "fields": "subgraph"}},
         )
 
         return self._build_result(nodes)
