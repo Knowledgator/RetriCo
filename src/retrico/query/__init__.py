@@ -11,3 +11,4 @@ from . import path_retriever as _path_retriever
 from . import keyword_retriever as _keyword_retriever
 from . import fusion as _fusion
 from . import chunk_reranker as _chunk_reranker
+from . import triplet_filter as _triplet_filter

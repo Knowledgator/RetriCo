@@ -5,6 +5,8 @@ from typing import Any, Dict, List, Optional
 
 import logging
 
+from .model_loader import load_gliner, load_sentence_transformer
+
 logger = logging.getLogger(__name__)
 
 
@@ -55,24 +57,10 @@ class SentenceTransformerEmbedding(BaseEmbeddingModel):
     def _ensure_model(self):
         """Lazily load the sentence-transformers model."""
         if self._model is None:
-            try:
-                from sentence_transformers import SentenceTransformer
-            except ImportError:
-                raise ImportError(
-                    "sentence-transformers package required. "
-                    "Install with: pip install sentence-transformers"
-                )
-
-            kwargs: Dict[str, Any] = {}
-            if self.device is not None:
-                kwargs["device"] = self.device
-
-            self._model = SentenceTransformer(self.model_name, **kwargs)
-            self._dimension = self._model.get_sentence_embedding_dimension()
-            logger.info(
-                f"SentenceTransformer loaded: {self.model_name} "
-                f"(dim={self._dimension})"
+            self._model = load_sentence_transformer(
+                self.model_name, device=self.device
             )
+            self._dimension = self._model.get_sentence_embedding_dimension()
 
     @property
     def dimension(self) -> int:
@@ -116,26 +104,10 @@ class GLiNERBiEncoderEmbedding(BaseEmbeddingModel):
     def _ensure_model(self):
         """Lazily load the GLiNER model."""
         if self._model is None:
-            try:
-                from gliner import GLiNER
-            except ImportError:
-                raise ImportError(
-                    "gliner package required for GLiNER bi-encoder embeddings. "
-                    "Install with: pip install gliner"
-                )
-
-            kwargs: Dict[str, Any] = {}
-            if self.device is not None:
-                kwargs["map_location"] = self.device
-
-            self._model = GLiNER.from_pretrained(self.model_name, **kwargs)
+            self._model = load_gliner(self.model_name, device=self.device)
             # Probe to determine embedding dimension
             probe = self._model.encode_labels(["probe"], batch_size=1)
             self._dimension = len(probe[0])
-            logger.info(
-                f"GLiNER bi-encoder loaded: {self.model_name} "
-                f"(dim={self._dimension})"
-            )
 
     @property
     def dimension(self) -> int:

@@ -12,6 +12,14 @@ from ..models.graph import Subgraph
 logger = logging.getLogger(__name__)
 
 
+RELATION_CHUNK_KEY = "from_relation"
+
+
+def is_relation_chunk(chunk: Chunk) -> bool:
+    """True if a chunk was only fetched as the source of a retrieved relation."""
+    return bool(chunk.metadata.get(RELATION_CHUNK_KEY))
+
+
 class BaseRetriever(BaseProcessor):
     """Base class for retriever processors.
 
@@ -83,6 +91,8 @@ class BaseRetriever(BaseProcessor):
             kwargs: Dict[str, Any] = {
                 "head_text": id_to_label.get(head_id, head_id),
                 "tail_text": id_to_label.get(tail_id, tail_id),
+                "head_id": head_id or None,
+                "tail_id": tail_id or None,
                 "relation_type": rel_dict.get("type", ""),
                 "score": rel_dict.get("score", 0.0) or 0.0,
             }
@@ -132,5 +142,6 @@ class BaseRetriever(BaseProcessor):
                 index=int(raw.get("index", 0)),
                 start_char=int(raw.get("start_char", 0)),
                 end_char=int(raw.get("end_char", 0)),
+                metadata={RELATION_CHUNK_KEY: True},
             ))
         return chunks

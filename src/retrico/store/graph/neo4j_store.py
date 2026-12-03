@@ -298,13 +298,15 @@ class Neo4jGraphStore(BaseGraphStore):
             {where1}
             RETURN type(r) as relation_type, r.score as score, t.id as target_id,
                    t.label as target_label, r.chunk_id as chunk_id,
-                   r.start_date as start_date, r.end_date as end_date
+                   r.start_date as start_date, r.end_date as end_date,
+                   'outgoing' as direction
             UNION
             MATCH (s:Entity)-[r]->(e:Entity {{id: $id}})
             WHERE NOT type(r) = 'MENTIONED_IN'{where2_extra}
             RETURN type(r) as relation_type, r.score as score, s.id as target_id,
                    s.label as target_label, r.chunk_id as chunk_id,
-                   r.start_date as start_date, r.end_date as end_date
+                   r.start_date as start_date, r.end_date as end_date,
+                   'incoming' as direction
             """,
             params,
         )
@@ -429,7 +431,7 @@ class Neo4jGraphStore(BaseGraphStore):
                   path = shortestPath((s)-[*1..{max_length}]-(t))
             WHERE ALL(r IN relationships(path) WHERE NOT type(r) = 'MENTIONED_IN')
             RETURN [n IN nodes(path) | properties(n)] AS nodes,
-                   [r IN relationships(path) | {{type: type(r), score: r.score, chunk_id: r.chunk_id, start_date: r.start_date, end_date: r.end_date}}] AS rels
+                   [r IN relationships(path) | {{head: startNode(r).id, tail: endNode(r).id, type: type(r), score: r.score, chunk_id: r.chunk_id, start_date: r.start_date, end_date: r.end_date}}] AS rels
             """,
             {"source": source_id, "target": target_id},
         )
@@ -448,7 +450,7 @@ class Neo4jGraphStore(BaseGraphStore):
             MATCH path = shortestPath((s)-[*1..{max_length}]-(t))
             WHERE ALL(r IN relationships(path) WHERE NOT type(r) = 'MENTIONED_IN')
             RETURN [n IN nodes(path) | properties(n)] AS nodes,
-                   [r IN relationships(path) | {{type: type(r), score: r.score, chunk_id: r.chunk_id, start_date: r.start_date, end_date: r.end_date}}] AS rels
+                   [r IN relationships(path) | {{head: startNode(r).id, tail: endNode(r).id, type: type(r), score: r.score, chunk_id: r.chunk_id, start_date: r.start_date, end_date: r.end_date}}] AS rels
             ORDER BY length(path)
             LIMIT $top_k
             """,

@@ -1,12 +1,12 @@
 """KG scorer — score existing triples and predict missing links at query time."""
 
 from typing import Any, Dict, List, Optional
-import json
 import logging
-import os
 
 from ..core.base import BaseProcessor
 from ..core.registry import modeling_registry
+from .model_loader import load_kge_model
+from .utils import extract_entity_labels, get_field, normalize_relations
 
 logger = logging.getLogger(__name__)
 
@@ -62,63 +62,15 @@ class KGScorerProcessor(BaseProcessor):
 
     def _load_from_disk(self):
         """Load model, entity_to_id, and relation_to_id from disk."""
-        try:
-            import torch
-            from pykeen.models import get_model_cls
-        except ImportError:
-            raise ImportError(
-                "pykeen and torch are required for KG scoring. "
-                "Install with: pip install pykeen"
-            )
-
-        if not self.model_path or not os.path.isdir(self.model_path):
-            raise ValueError(f"Invalid model_path: {self.model_path}")
-
-        with open(os.path.join(self.model_path, "entity_to_id.json")) as f:
-            self._entity_to_id = json.load(f)
-        with open(os.path.join(self.model_path, "relation_to_id.json")) as f:
-            self._relation_to_id = json.load(f)
-
-        # Load metadata if available
-        metadata_path = os.path.join(self.model_path, "metadata.json")
-        if os.path.exists(metadata_path):
-            with open(metadata_path) as f:
-                metadata = json.load(f)
-            model_name = metadata.get("model_name", self.model_name)
-            embedding_dim = metadata.get("entity_dim", self.embedding_dim)
-        else:
-            model_name = self.model_name
-            embedding_dim = self.embedding_dim
-
-        model_cls = get_model_cls(model_name)
-
-        from pykeen.triples import TriplesFactory
-        import numpy as np
-
-        # Create a dummy TriplesFactory for model initialization
-        dummy_triples = np.array(
-            [[list(self._entity_to_id.keys())[0],
-              list(self._relation_to_id.keys())[0],
-              list(self._entity_to_id.keys())[0]]],
-            dtype=str,
+        loaded = load_kge_model(
+            self.model_path,
+            model_name=self.model_name,
+            embedding_dim=self.embedding_dim,
+            device=self.device,
         )
-        tf = TriplesFactory.from_labeled_triples(
-            dummy_triples,
-            entity_to_id=self._entity_to_id,
-            relation_to_id=self._relation_to_id,
-        )
-
-        self._model = model_cls(
-            triples_factory=tf,
-            embedding_dim=embedding_dim,
-        ).to(self.device)
-
-        state_dict = torch.load(
-            os.path.join(self.model_path, "model.pt"),
-            map_location=self.device,
-        )
-        self._model.load_state_dict(state_dict)
-        self._model.eval()
+        self._model = loaded.model
+        self._entity_to_id = loaded.entity_to_id
+        self._relation_to_id = loaded.relation_to_id
 
     def _resolve_triple_queries(self, triple_queries: List[Dict[str, Any]]) -> Dict[str, Any]:
         """Resolve triple queries against the graph store and score with KGE.
@@ -167,7 +119,9 @@ class KGScorerProcessor(BaseProcessor):
             # Find matching relations
             candidate_rels = []
             if head_record:
-                rels = self._store.get_entity_relations(head_record["id"])
+                rels = normalize_relations(
+                    self._store.get_entity_relations(head_record["id"]), head_record, "head"
+                )
                 for rel in rels:
                     matches = True
                     if relation_type:
@@ -188,7 +142,9 @@ class KGScorerProcessor(BaseProcessor):
                                 all_entities[tail_id] = tail_ent
 
             elif tail_record:
-                rels = self._store.get_entity_relations(tail_record["id"])
+                rels = normalize_relations(
+                    self._store.get_entity_relations(tail_record["id"]), tail_record, "tail"
+                )
                 for rel in rels:
                     matches = True
                     if relation_type:
@@ -253,6 +209,11 @@ class KGScorerProcessor(BaseProcessor):
             sg_relations.append(Relation(
                 head_text=rel.get("head", ""),
                 tail_text=rel.get("tail", ""),
+                head_id=rel.get("head_id"),
+                tail_id=rel.get("tail_id"),
+                chunk_id=rel.get("chunk_id") or [],
+                start_date=rel.get("start_date"),
+                end_date=rel.get("end_date"),
                 relation_type=rel.get("type", ""),
                 score=rel.get("score", 0.0) or 0.0,
             ))
@@ -334,16 +295,16 @@ class KGScorerProcessor(BaseProcessor):
 
             for rel in relations:
                 head_label = (
-                    _get_field(rel, "head_label")
-                    or _get_field(rel, "head_text")
-                    or _get_field(rel, "head")
+                    get_field(rel, "head_label")
+                    or get_field(rel, "head_text")
+                    or get_field(rel, "head")
                 )
                 tail_label = (
-                    _get_field(rel, "tail_label")
-                    or _get_field(rel, "tail_text")
-                    or _get_field(rel, "tail")
+                    get_field(rel, "tail_label")
+                    or get_field(rel, "tail_text")
+                    or get_field(rel, "tail")
                 )
-                rel_type = _get_field(rel, "relation_type") or _get_field(rel, "type")
+                rel_type = get_field(rel, "relation_type") or get_field(rel, "type")
 
                 if not all([head_label, tail_label, rel_type]):
                     continue
@@ -369,7 +330,7 @@ class KGScorerProcessor(BaseProcessor):
         # Predict missing links
         predictions = []
         if self.predict_tails or self.predict_heads:
-            entity_labels = _extract_entity_labels(entities)
+            entity_labels = extract_entity_labels(entities)
             predictions = self._predict_links(
                 entity_labels, id_to_entity, id_to_relation, torch,
             )
@@ -479,28 +440,6 @@ class KGScorerProcessor(BaseProcessor):
                     )
                 )
         return subgraph
-
-
-def _get_field(obj, field):
-    """Get a field from a dict or object."""
-    if isinstance(obj, dict):
-        return obj.get(field)
-    return getattr(obj, field, None)
-
-
-def _extract_entity_labels(entities) -> List[str]:
-    """Extract entity labels from various input formats."""
-    labels = []
-    for ent in entities:
-        if isinstance(ent, str):
-            labels.append(ent)
-        elif isinstance(ent, dict):
-            labels.append(ent.get("text") or ent.get("label", ""))
-        elif hasattr(ent, "text"):
-            labels.append(ent.text)
-        elif hasattr(ent, "label"):
-            labels.append(ent.label)
-    return [l for l in labels if l]
 
 
 @modeling_registry.register("kg_scorer")

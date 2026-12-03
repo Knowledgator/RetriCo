@@ -7,7 +7,8 @@ import torch
 import numpy as np
 from unittest.mock import MagicMock, patch
 
-from retrico.modeling.kg_scorer import KGScorerProcessor, _extract_entity_labels
+from retrico.modeling.kg_scorer import KGScorerProcessor
+from retrico.modeling.utils import extract_entity_labels
 
 
 # ---------------------------------------------------------------------------
@@ -225,18 +226,18 @@ class TestKGScorer:
 
     def test_entity_label_extraction(self):
         # String inputs
-        assert _extract_entity_labels(["Einstein", "Bohr"]) == ["Einstein", "Bohr"]
+        assert extract_entity_labels(["Einstein", "Bohr"]) == ["Einstein", "Bohr"]
 
         # Dict inputs
-        assert _extract_entity_labels([{"text": "Einstein"}, {"label": "Bohr"}]) == ["Einstein", "Bohr"]
+        assert extract_entity_labels([{"text": "Einstein"}, {"label": "Bohr"}]) == ["Einstein", "Bohr"]
 
         # Object inputs
         obj = MagicMock()
         obj.text = "Einstein"
-        assert _extract_entity_labels([obj]) == ["Einstein"]
+        assert extract_entity_labels([obj]) == ["Einstein"]
 
         # Empty handling
-        assert _extract_entity_labels([{"text": ""}, {"label": ""}]) == []
+        assert extract_entity_labels([{"text": ""}, {"label": ""}]) == []
 
     def test_default_config(self):
         proc = KGScorerProcessor({})

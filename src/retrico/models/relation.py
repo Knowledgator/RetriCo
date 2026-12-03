@@ -13,6 +13,8 @@ class Relation(BaseModel):
     relation_type: str
     score: float = 0.0
     chunk_id: List[str] = Field(default_factory=list)
+    head_id: Optional[str] = None
+    tail_id: Optional[str] = None
     head_label: str = ""
     tail_label: str = ""
     start_date: Optional[str] = None

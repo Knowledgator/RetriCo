@@ -552,11 +552,20 @@ def ingest(file, json_output, verbose, **store_kwargs):
 @click.option("--reranker", type=click.Choice(["cross_encoder", "gliclass"]), default=None, help="Rerank retrieved chunks with this backend.")
 @click.option("--reranker-model", default=None, help="Reranker model name (backend default if omitted).")
 @click.option("--rerank-top-k", default=None, type=int, help="Chunks to keep after reranking (default: all).")
+@click.option("--triplet-filter", type=click.Choice(["gliclass", "cross_encoder", "triplet_embedding"]), default=None, help="Filter retrieved triplets with this backend.")
+@click.option("--triplet-filter-model", default=None, help="Triplet filter model name (backend default if omitted).")
+@click.option("--triplet-threshold", default=None, type=float, help="Drop triplets scoring below this value.")
+@click.option("--triplet-top-k", default=None, type=int, help="Max triplets to keep (0 = all).")
+@click.option("--triplets-per-call", default=None, type=click.IntRange(min=1), help="Triplets per model input (gliclass only).")
+@click.option("--triplet-batch-size", default=None, type=click.IntRange(min=1), help="Triplet filter batch size.")
+@click.option("--chunk-source", type=click.Choice(["entity", "relation"]), default=None, help="Fetch chunks of retrieved entities (default) or only of retrieved triplets.")
 @click.option("--verbose", is_flag=True, help="Verbose output.")
 @click.option("--interactive", is_flag=True, help="Force interactive wizard.")
 @_store_options
 def query(query_text, config_file, entity_labels, strategy, method, api_key,
           llm_model, max_hops, reranker, reranker_model, rerank_top_k,
+          triplet_filter, triplet_filter_model, triplet_threshold, triplet_top_k,
+          triplets_per_call, triplet_batch_size, chunk_source,
           verbose, interactive, **store_kwargs):
     """Query the knowledge graph."""
     import retrico
@@ -572,6 +581,23 @@ def query(query_text, config_file, entity_labels, strategy, method, api_key,
             rk["top_k"] = rerank_top_k
         if rk:
             kw["reranker_kwargs"] = rk
+
+    def _apply_triplet_options(kw: Dict[str, Any]) -> None:
+        if chunk_source:
+            kw["chunk_source"] = chunk_source
+        options = {
+            "model_name": triplet_filter_model,
+            "score_threshold": triplet_threshold,
+            "top_k": triplet_top_k,
+            "triplets_per_call": triplets_per_call,
+            "batch_size": triplet_batch_size,
+        }
+        options = {k: v for k, v in options.items() if v is not None}
+        if not triplet_filter:
+            return
+        kw["triplet_filter"] = triplet_filter
+        if options:
+            kw["triplet_filter_kwargs"] = options
 
     store_kw = _resolve_store_kwargs(**store_kwargs)
 
@@ -609,6 +635,7 @@ def query(query_text, config_file, entity_labels, strategy, method, api_key,
             else:
                 query_kwargs["retrieval_strategy"] = strategies
         _apply_reranker(query_kwargs)
+        _apply_triplet_options(query_kwargs)
 
         result = retrico.query_graph(**query_kwargs)
         _print_query_result_obj(result)
@@ -669,6 +696,7 @@ def query(query_text, config_file, entity_labels, strategy, method, api_key,
     if max_hops is not None:
         query_kwargs["max_hops"] = max_hops
     _apply_reranker(query_kwargs)
+    _apply_triplet_options(query_kwargs)
 
     result = retrico.query_graph(**query_kwargs)
     _print_query_result_obj(result)
