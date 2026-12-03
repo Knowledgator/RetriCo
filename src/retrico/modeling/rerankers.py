@@ -15,11 +15,9 @@ Custom backends can be added with :func:`register_reranker`.
 
 from abc import ABC, abstractmethod
 from typing import Any, Callable, Dict, List, Optional, Type, Union
-import inspect
-import logging
-import math
 
-logger = logging.getLogger(__name__)
+from .model_loader import load_cross_encoder, load_gliclass_pipeline
+from .utils import filter_kwargs, sigmoid
 
 
 class BaseReranker(ABC):
@@ -37,13 +35,6 @@ class BaseReranker(ABC):
             One float per passage (higher = more relevant), in input order.
         """
         ...
-
-
-def _sigmoid(x: float) -> float:
-    if x >= 0:
-        return 1.0 / (1.0 + math.exp(-x))
-    z = math.exp(x)
-    return z / (1.0 + z)
 
 
 class CrossEncoderReranker(BaseReranker):
@@ -81,20 +72,9 @@ class CrossEncoderReranker(BaseReranker):
 
     def _ensure_model(self):
         if self._model is None:
-            try:
-                from sentence_transformers import CrossEncoder
-            except ImportError:
-                raise ImportError(
-                    "sentence-transformers package required for cross-encoder "
-                    "reranking. Install with: pip install sentence-transformers"
-                )
-            kwargs: Dict[str, Any] = {}
-            if self.device is not None:
-                kwargs["device"] = self.device
-            if self.max_length is not None:
-                kwargs["max_length"] = self.max_length
-            self._model = CrossEncoder(self.model_name, **kwargs)
-            logger.info(f"CrossEncoder reranker loaded: {self.model_name}")
+            self._model = load_cross_encoder(
+                self.model_name, device=self.device, max_length=self.max_length
+            )
 
     def score(self, query: str, passages: List[str]) -> List[float]:
         if not passages:
@@ -106,7 +86,7 @@ class CrossEncoderReranker(BaseReranker):
         )
         scores = [float(s) for s in raw]
         if self.activation == "sigmoid":
-            scores = [_sigmoid(s) for s in scores]
+            scores = [sigmoid(s) for s in scores]
         return scores
 
 
@@ -143,35 +123,10 @@ class GLiClassReranker(BaseReranker):
         self.prompt = prompt
         self._pipeline = None
 
-    def _resolve_device(self) -> str:
-        if self.device is not None:
-            return self.device
-        try:
-            import torch
-            return "cuda:0" if torch.cuda.is_available() else "cpu"
-        except ImportError:
-            return "cpu"
-
     def _ensure_model(self):
         if self._pipeline is None:
-            try:
-                from gliclass import GLiClassModel, ZeroShotClassificationPipeline
-            except ImportError:
-                raise ImportError(
-                    "gliclass package required for GLiClass reranking. "
-                    "Install with: pip install gliclass"
-                )
-            device = self._resolve_device()
-            model = GLiClassModel.from_pretrained(self.model_name)
-            self._pipeline = ZeroShotClassificationPipeline(
-                model,
-                self.model_name,  # loads the tokenizer
-                classification_type="multi-label",
-                max_length=self.max_length,
-                device=device,
-            )
-            logger.info(
-                f"GLiClass reranker loaded: {self.model_name} (device={device})"
+            self._pipeline = load_gliclass_pipeline(
+                self.model_name, device=self.device, max_length=self.max_length
             )
 
     def score(self, query: str, passages: List[str]) -> List[float]:
@@ -234,18 +189,6 @@ def list_rerankers() -> List[str]:
 _PROCESSOR_KEYS = {"method", "top_k", "score_threshold"}
 
 
-def _filter_kwargs(factory: Callable, config: Dict[str, Any]) -> Dict[str, Any]:
-    target = factory.__init__ if inspect.isclass(factory) else factory
-    try:
-        params = inspect.signature(target).parameters
-    except (TypeError, ValueError):
-        return dict(config)
-    if any(p.kind is inspect.Parameter.VAR_KEYWORD for p in params.values()):
-        return dict(config)
-    accepted = {n for n in params if n != "self"}
-    return {k: v for k, v in config.items() if k in accepted}
-
-
 def create_reranker(config: Dict[str, Any]) -> BaseReranker:
     """Create a reranker from a config dict.
 
@@ -266,7 +209,7 @@ def create_reranker(config: Dict[str, Any]) -> BaseReranker:
         k: v for k, v in config.items()
         if k not in _PROCESSOR_KEYS and v is not None
     }
-    reranker = factory(**_filter_kwargs(factory, backend_cfg))
+    reranker = factory(**filter_kwargs(factory, backend_cfg))
     if not isinstance(reranker, BaseReranker):
         raise TypeError(
             f"Reranker factory for {method!r} returned {type(reranker).__name__}, "

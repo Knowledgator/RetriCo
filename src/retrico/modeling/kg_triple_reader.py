@@ -5,6 +5,7 @@ import logging
 
 from ..core.base import BaseProcessor
 from ..core.registry import modeling_registry
+from .utils import triples_to_array
 from ..store.pool import resolve_from_pool_or_create
 
 logger = logging.getLogger(__name__)
@@ -59,7 +60,7 @@ class KGTripleReaderProcessor(BaseProcessor):
             if not raw_triples:
                 raise ValueError("No triples found in graph store.")
             triples_factory = TriplesFactory.from_labeled_triples(
-                triples=_triples_to_array(raw_triples),
+                triples=triples_to_array(raw_triples),
             )
 
         training, validation, testing = triples_factory.split(
@@ -82,12 +83,6 @@ class KGTripleReaderProcessor(BaseProcessor):
             "relation_to_id": triples_factory.relation_to_id,
             "triple_count": triples_factory.num_triples,
         }
-
-
-def _triples_to_array(triples):
-    """Convert list of (head, rel, tail) tuples to numpy string array."""
-    import numpy as np
-    return np.array(triples, dtype=str)
 
 
 @modeling_registry.register("kg_triple_reader")
