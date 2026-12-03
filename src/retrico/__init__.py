@@ -33,9 +33,15 @@ from .store import (
 )
 from .llm import BaseLLMClient, OpenAIClient
 from .extraction import GLiNEREngine, LLMExtractionEngine, EntityLinkerEngine, ExtractionResult
+from .modeling.model_loader import clear_model_cache
 from .modeling.rerankers import (
     BaseReranker, CrossEncoderReranker, GLiClassReranker,
     create_reranker, register_reranker, list_rerankers,
+)
+from .modeling.triplet_filters import (
+    BaseTripletFilter, TextTripletFilter, TripletDecision, TripletFilterContext,
+    GLiClassTripletFilter, CrossEncoderTripletFilter, TripletEmbeddingFilter,
+    create_triplet_filter, register_triplet_filter, list_triplet_filters,
 )
 
 from typing import Dict, List, Any, Optional, Union
@@ -189,6 +195,8 @@ __all__ = [
     # LLM
     "BaseLLMClient",
     "OpenAIClient",
+    # Models
+    "clear_model_cache",
     # Rerankers
     "BaseReranker",
     "CrossEncoderReranker",
@@ -196,6 +204,17 @@ __all__ = [
     "create_reranker",
     "register_reranker",
     "list_rerankers",
+    # Triplet filters
+    "BaseTripletFilter",
+    "TextTripletFilter",
+    "TripletDecision",
+    "TripletFilterContext",
+    "GLiClassTripletFilter",
+    "CrossEncoderTripletFilter",
+    "TripletEmbeddingFilter",
+    "create_triplet_filter",
+    "register_triplet_filter",
+    "list_triplet_filters",
 ]
 
 
@@ -556,6 +575,9 @@ def query_graph(
     store_config: BaseStoreConfig = None,
     reranker: str = None,
     reranker_kwargs: Dict[str, Any] = None,
+    triplet_filter: str = None,
+    triplet_filter_kwargs: Dict[str, Any] = None,
+    chunk_source: str = "entity",
 ) -> QueryResult:
     """Query a knowledge graph in one call.
 
@@ -590,6 +612,13 @@ def query_graph(
             name registered with ``register_reranker``). None disables reranking.
         reranker_kwargs: Extra kwargs for the reranker (e.g. model_name,
             top_k, score_threshold, device, prompt).
+        triplet_filter: Triplet filter backend ("gliclass", "cross_encoder",
+            "triplet_embedding", or a name registered with
+            ``register_triplet_filter``). None disables filtering.
+        triplet_filter_kwargs: Extra kwargs for the triplet filter (e.g.
+            score_threshold, top_k, triplets_per_call, batch_size).
+        chunk_source: "entity" (default) returns all chunks mentioning retrieved
+            entities, "relation" only the source chunks of retrieved triplets.
 
     Returns:
         QueryResult with subgraph, answer, and metadata.
@@ -723,10 +752,13 @@ def query_graph(
 
         fused = RetriCoFusedSearch(*sub_builders, name="query_graph", **fusion_kw)
 
-        chunk_kw = {}
+        chunk_kw = {"chunk_source": chunk_source}
         if "chunk_entity_source" in retriever_kwargs:
             chunk_kw["chunk_entity_source"] = retriever_kwargs["chunk_entity_source"]
         fused.chunk_retriever(**chunk_kw)
+
+        if triplet_filter is not None:
+            fused.triplet_filter(method=triplet_filter, **(triplet_filter_kwargs or {}))
 
         if reranker is not None:
             fused.chunk_reranker(method=reranker, **(reranker_kwargs or {}))
@@ -742,10 +774,13 @@ def query_graph(
         _add_parser_and_linker(builder)
         _configure_retriever(builder, strategies[0])
 
-        chunk_kw = {}
+        chunk_kw = {"chunk_source": chunk_source}
         if "chunk_entity_source" in retriever_kwargs:
             chunk_kw["chunk_entity_source"] = retriever_kwargs["chunk_entity_source"]
         builder.chunk_retriever(**chunk_kw)
+
+        if triplet_filter is not None:
+            builder.triplet_filter(method=triplet_filter, **(triplet_filter_kwargs or {}))
 
         if reranker is not None:
             builder.chunk_reranker(method=reranker, **(reranker_kwargs or {}))
