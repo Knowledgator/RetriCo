@@ -46,13 +46,31 @@ stats = result.get("writer_result")
 print(f"Entities: {stats['entity_count']}, Relations: {stats['relation_count']}")
 ```
 
-By default, RetriCo uses FalkorDB Lite (embedded, zero-config). Switch to Neo4j, FalkorDB server, or Memgraph with `store_config=`:
+By default, RetriCo uses FalkorDB Lite (embedded, zero-config). Switch to Neo4j, FalkorDB server, Memgraph, or HydraDB with `store_config=`:
 
 ```python
 result = retrico.build_graph(
     texts=[...],
     entity_labels=["person", "location"],
     store_config=retrico.Neo4jConfig(uri="bolt://localhost:7687", password="password"),
+)
+```
+
+HydraDB talks Bolt on port 7687. Start a local node with:
+
+```bash
+docker run -p 7687:7687 -p 8443:8443 -p 9090:9090 ghcr.io/hydra-db/hydradb:latest
+```
+
+```python
+result = retrico.build_graph(
+    texts=[...],
+    entity_labels=["person", "location"],
+    store_config=retrico.HydraDBConfig(
+        uri="bolt://localhost:7687",
+        password="your-hydradb-token",
+        database="default",
+    ),
 )
 ```
 
@@ -118,7 +136,7 @@ executor = retrico.ProcessorFactory.create_pipeline("pipeline.yaml")
 
 - **Local and fast extraction** — [GLiNER](https://github.com/urchade/GLiNER) runs efficiently on CPU/GPU with zero API costs. Switch to any OpenAI-compatible LLM when you need higher accuracy, or mix both (GLiNER NER + LLM relation extraction).
 - **Modular pipelines** — Every component is a registered processor. NER backends (`ner_gliner`, `ner_llm`) produce identical output shapes, so they are fully interchangeable. Same for relation extraction, graph stores, and retrieval strategies.
-- **Multiple graph backends** — Neo4j, FalkorDB, FalkorDB Lite (embedded), and Memgraph. Configure once at the pipeline level; all components share connections through a store pool.
+- **Multiple graph backends** — Neo4j, FalkorDB, FalkorDB Lite (embedded), Memgraph, and HydraDB. Configure once at the pipeline level; all components share connections through a store pool.
 - **9 retrieval strategies** — Entity lookup, shortest paths, community search, chunk embeddings, entity embeddings, tool-calling agent, keyword search, KG-scored retrieval, and multi-retriever fusion.
 - **Declarative configuration** — Define pipelines programmatically (Builder API), as YAML configs, or via one-liner convenience functions. All three are equivalent.
 - **Full CLI** — `retrico build`, `retrico query`, `retrico shell` (REPL), `retrico graph` (CRUD), interactive wizards — no Python code needed.
@@ -232,7 +250,7 @@ retrico init build                       # generate pipeline YAML interactively
 
 | Category | Backends |
 |----------|----------|
-| **Graph** | FalkorDB Lite (default, embedded), Neo4j, FalkorDB (server), Memgraph |
+| **Graph** | FalkorDB Lite (default, embedded), Neo4j, FalkorDB (server), Memgraph, HydraDB |
 | **Vector** | In-memory, FAISS, Qdrant, Graph DB-backed |
 | **Relational** | SQLite, PostgreSQL, Elasticsearch |
 

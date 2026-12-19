@@ -12,6 +12,7 @@ from .graph.neo4j_store import Neo4jGraphStore
 from .graph.falkordb_store import FalkorDBGraphStore
 from .graph.falkordb_lite_store import FalkorDBLiteGraphStore
 from .graph.memgraph_store import MemgraphGraphStore
+from .graph.hydradb_store import HydraDBGraphStore
 
 # -- Vector stores (moved to store/vector/) ----------------------------------
 from .vector import create_vector_store, vector_store_registry
@@ -29,7 +30,7 @@ from .registry import StoreRegistry
 
 # -- Config ------------------------------------------------------------------
 from .config import (
-    BaseStoreConfig, FalkorDBLiteConfig, Neo4jConfig, FalkorDBConfig, MemgraphConfig,
+    BaseStoreConfig, FalkorDBLiteConfig, Neo4jConfig, FalkorDBConfig, MemgraphConfig, HydraDBConfig,
     resolve_store_config, extract_store_kwargs, _STORE_FLAT_KEYS,
     BaseVectorStoreConfig, InMemoryVectorConfig, FaissVectorConfig,
     QdrantVectorConfig, GraphDBVectorConfig,
@@ -52,6 +53,7 @@ __all__ = [
     "FalkorDBGraphStore",
     "FalkorDBLiteGraphStore",
     "MemgraphGraphStore",
+    "HydraDBGraphStore",
     "create_store",
     "create_graph_store",
     "graph_store_registry",
@@ -74,6 +76,7 @@ __all__ = [
     "Neo4jConfig",
     "FalkorDBConfig",
     "MemgraphConfig",
+    "HydraDBConfig",
     "resolve_store_config",
     "extract_store_kwargs",
     # Vector store configs

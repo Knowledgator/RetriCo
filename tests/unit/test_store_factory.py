@@ -54,6 +54,29 @@ class TestCreateStore:
         assert store.port == 6380
         assert store.graph_name == "mygraph"
 
+    def test_hydradb(self):
+        from retrico.store import create_store
+        store = create_store({"store_type": "hydradb"})
+        from retrico.store.graph.hydradb_store import HydraDBGraphStore
+        assert isinstance(store, HydraDBGraphStore)
+        assert store.uri == "bolt://localhost:7687"
+        assert store.database == "default"
+        assert store._driver is None
+
+    def test_hydradb_with_params(self):
+        from retrico.store import create_store
+        store = create_store({
+            "store_type": "hydradb",
+            "hydradb_uri": "bolt://hydra:7687",
+            "hydradb_user": "neo4j",
+            "hydradb_password": "token",
+            "hydradb_database": "graph-a",
+        })
+        assert store.uri == "bolt://hydra:7687"
+        assert store.user == "neo4j"
+        assert store.password == "token"
+        assert store.database == "graph-a"
+
     def test_unknown_store_type(self):
         from retrico.store import create_store
         with pytest.raises(KeyError, match="Unknown graph_store type"):

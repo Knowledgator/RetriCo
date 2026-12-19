@@ -45,6 +45,8 @@ class BaseStoreConfig(BaseModel):
             cfg = FalkorDBConfig.from_flat_dict(d)
         elif store_type == "memgraph":
             cfg = MemgraphConfig.from_flat_dict(d)
+        elif store_type == "hydradb":
+            cfg = HydraDBConfig.from_flat_dict(d)
         else:
             raise ValueError(f"Unknown store_type: {store_type!r}")
         cfg.name = name
@@ -170,6 +172,38 @@ class MemgraphConfig(BaseStoreConfig):
         )
 
 
+class HydraDBConfig(BaseStoreConfig):
+    """Configuration for HydraDB graph store."""
+
+    store_type: str = "hydradb"
+    uri: str = "bolt://localhost:7687"
+    user: str = ""
+    password: str = ""
+    database: str = "default"
+
+    def to_flat_dict(self) -> dict:
+        d = {
+            "store_type": self.store_type,
+            "hydradb_uri": self.uri,
+            "hydradb_user": self.user,
+            "hydradb_password": self.password,
+            "hydradb_database": self.database,
+        }
+        if self.name != "default":
+            d["store_name"] = self.name
+        return d
+
+    @classmethod
+    def from_flat_dict(cls, d: dict) -> "HydraDBConfig":
+        return cls(
+            uri=d.get("hydradb_uri", "bolt://localhost:7687"),
+            user=d.get("hydradb_user", ""),
+            password=d.get("hydradb_password", ""),
+            database=d.get("hydradb_database", "default"),
+            name=d.get("store_name", "default"),
+        )
+
+
 # All known flat-dict keys for store params
 _STORE_FLAT_KEYS = frozenset({
     "store_type", "store_name",
@@ -177,6 +211,7 @@ _STORE_FLAT_KEYS = frozenset({
     "neo4j_uri", "neo4j_user", "neo4j_password", "neo4j_database",
     "falkordb_host", "falkordb_port", "falkordb_graph",
     "memgraph_uri", "memgraph_user", "memgraph_password", "memgraph_database",
+    "hydradb_uri", "hydradb_user", "hydradb_password", "hydradb_database",
 })
 
 

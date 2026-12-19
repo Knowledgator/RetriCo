@@ -2,7 +2,7 @@
 
 import pytest
 from retrico.store.config import (
-    BaseStoreConfig, Neo4jConfig, FalkorDBConfig, FalkorDBLiteConfig, MemgraphConfig,
+    BaseStoreConfig, Neo4jConfig, FalkorDBConfig, FalkorDBLiteConfig, MemgraphConfig, HydraDBConfig,
     resolve_store_config, extract_store_kwargs, _STORE_FLAT_KEYS,
     BaseRelationalStoreConfig, SqliteRelationalConfig,
     PostgresRelationalConfig, ElasticsearchRelationalConfig,
@@ -100,6 +100,29 @@ class TestMemgraphConfig:
         assert original == rebuilt
 
 
+class TestHydraDBConfig:
+    def test_defaults(self):
+        cfg = HydraDBConfig()
+        assert cfg.store_type == "hydradb"
+        assert cfg.uri == "bolt://localhost:7687"
+        assert cfg.user == ""
+        assert cfg.password == ""
+        assert cfg.database == "default"
+
+    def test_to_flat_dict(self):
+        cfg = HydraDBConfig(uri="bolt://hydra:7687", password="token")
+        flat = cfg.to_flat_dict()
+        assert flat["store_type"] == "hydradb"
+        assert flat["hydradb_uri"] == "bolt://hydra:7687"
+        assert flat["hydradb_password"] == "token"
+        assert flat["hydradb_database"] == "default"
+
+    def test_roundtrip(self):
+        original = HydraDBConfig(uri="bolt://hydra:7687", user="u", password="p", database="g1")
+        rebuilt = HydraDBConfig.from_flat_dict(original.to_flat_dict())
+        assert original == rebuilt
+
+
 class TestBaseStoreConfigDispatch:
     def test_from_flat_dict_neo4j(self):
         cfg = BaseStoreConfig.from_flat_dict({"store_type": "neo4j", "neo4j_uri": "bolt://x:7687"})
@@ -114,6 +137,11 @@ class TestBaseStoreConfigDispatch:
     def test_from_flat_dict_memgraph(self):
         cfg = BaseStoreConfig.from_flat_dict({"store_type": "memgraph"})
         assert isinstance(cfg, MemgraphConfig)
+
+    def test_from_flat_dict_hydradb(self):
+        cfg = BaseStoreConfig.from_flat_dict({"store_type": "hydradb"})
+        assert isinstance(cfg, HydraDBConfig)
+        assert cfg.database == "default"
 
     def test_from_flat_dict_default_falkordb_lite(self):
         cfg = BaseStoreConfig.from_flat_dict({})

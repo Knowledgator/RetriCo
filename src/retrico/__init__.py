@@ -22,10 +22,11 @@ from .core.registry import (
 from .models import Document, Chunk, Entity, EntityMention, Relation, KGTriple, Subgraph, QueryResult
 from .store import (
     BaseGraphStore, Neo4jGraphStore, FalkorDBGraphStore, FalkorDBLiteGraphStore, MemgraphGraphStore,
+    HydraDBGraphStore,
     create_store, create_graph_store, graph_store_registry,
     BaseVectorStore, create_vector_store, vector_store_registry,
     BaseRelationalStore, create_relational_store, relational_store_registry,
-    BaseStoreConfig, FalkorDBLiteConfig, Neo4jConfig, FalkorDBConfig, MemgraphConfig,
+    BaseStoreConfig, FalkorDBLiteConfig, Neo4jConfig, FalkorDBConfig, MemgraphConfig, HydraDBConfig,
     resolve_store_config,
     BaseVectorStoreConfig, InMemoryVectorConfig, FaissVectorConfig,
     QdrantVectorConfig, GraphDBVectorConfig,
@@ -155,6 +156,7 @@ __all__ = [
     "FalkorDBGraphStore",
     "FalkorDBLiteGraphStore",
     "MemgraphGraphStore",
+    "HydraDBGraphStore",
     "create_store",
     "create_graph_store",
     "graph_store_registry",
@@ -180,6 +182,7 @@ __all__ = [
     "Neo4jConfig",
     "FalkorDBConfig",
     "MemgraphConfig",
+    "HydraDBConfig",
     "BaseVectorStoreConfig",
     "InMemoryVectorConfig",
     "FaissVectorConfig",
@@ -227,6 +230,10 @@ def build_graph(
     memgraph_user: str = "",
     memgraph_password: str = "",
     memgraph_database: str = "memgraph",
+    hydradb_uri: str = "bolt://localhost:7687",
+    hydradb_user: str = "",
+    hydradb_password: str = "",
+    hydradb_database: str = "default",
     json_output: str = None,
     embed_chunks: bool = False,
     embed_entities: bool = False,
@@ -270,6 +277,8 @@ def build_graph(
             falkordb_graph=falkordb_graph, memgraph_uri=memgraph_uri,
             memgraph_user=memgraph_user, memgraph_password=memgraph_password,
             memgraph_database=memgraph_database,
+            hydradb_uri=hydradb_uri, hydradb_user=hydradb_user,
+            hydradb_password=hydradb_password, hydradb_database=hydradb_database,
         )
 
     builder = RetriCoBuilder(name="build_graph")
@@ -547,6 +556,10 @@ def query_graph(
     memgraph_user: str = "",
     memgraph_password: str = "",
     memgraph_database: str = "memgraph",
+    hydradb_uri: str = "bolt://localhost:7687",
+    hydradb_user: str = "",
+    hydradb_password: str = "",
+    hydradb_database: str = "default",
     retrieval_strategy: Union[str, List[str]] = "entity",
     retriever_kwargs: Dict[str, Any] = None,
     fusion_strategy: str = "union",
@@ -602,6 +615,8 @@ def query_graph(
             falkordb_graph=falkordb_graph, memgraph_uri=memgraph_uri,
             memgraph_user=memgraph_user, memgraph_password=memgraph_password,
             memgraph_database=memgraph_database,
+            hydradb_uri=hydradb_uri, hydradb_user=hydradb_user,
+            hydradb_password=hydradb_password, hydradb_database=hydradb_database,
         )
 
     if retriever_kwargs is None:
@@ -788,6 +803,10 @@ def ingest_data(
     memgraph_user: str = "",
     memgraph_password: str = "",
     memgraph_database: str = "memgraph",
+    hydradb_uri: str = "bolt://localhost:7687",
+    hydradb_user: str = "",
+    hydradb_password: str = "",
+    hydradb_database: str = "default",
     json_output: str = None,
     verbose: bool = False,
     store_config: BaseStoreConfig = None,
@@ -805,7 +824,7 @@ def ingest_data(
         neo4j_user: Neo4j user.
         neo4j_password: Neo4j password.
         neo4j_database: Neo4j database name.
-        store_type: Graph store backend ("neo4j", "falkordb", "memgraph").
+        store_type: Graph store backend ("neo4j", "falkordb", "memgraph", "hydradb").
         json_output: Path to also save data as JSON (ingest-ready format).
         verbose: Enable verbose logging.
         store_config: A BaseStoreConfig object. If provided, overrides individual store params.
@@ -843,6 +862,8 @@ def ingest_data(
             falkordb_graph=falkordb_graph, memgraph_uri=memgraph_uri,
             memgraph_user=memgraph_user, memgraph_password=memgraph_password,
             memgraph_database=memgraph_database,
+            hydradb_uri=hydradb_uri, hydradb_user=hydradb_user,
+            hydradb_password=hydradb_password, hydradb_database=hydradb_database,
         )
 
     builder = RetriCoIngest(name="ingest_data")
@@ -870,6 +891,10 @@ def detect_communities(
     memgraph_user: str = "",
     memgraph_password: str = "",
     memgraph_database: str = "memgraph",
+    hydradb_uri: str = "bolt://localhost:7687",
+    hydradb_user: str = "",
+    hydradb_password: str = "",
+    hydradb_database: str = "default",
     api_key: str = None,
     model: str = "gpt-4o-mini",
     top_k: int = 10,
@@ -892,7 +917,7 @@ def detect_communities(
         neo4j_user: Neo4j user.
         neo4j_password: Neo4j password.
         neo4j_database: Neo4j database name.
-        store_type: Graph store backend ("neo4j", "falkordb", "memgraph").
+        store_type: Graph store backend ("neo4j", "falkordb", "memgraph", "hydradb").
         api_key: LLM API key. If provided, enables summarization + embedding.
         model: LLM model name for summarizer.
         top_k: Max entities per community for summarization context.
@@ -914,6 +939,8 @@ def detect_communities(
             falkordb_graph=falkordb_graph, memgraph_uri=memgraph_uri,
             memgraph_user=memgraph_user, memgraph_password=memgraph_password,
             memgraph_database=memgraph_database,
+            hydradb_uri=hydradb_uri, hydradb_user=hydradb_user,
+            hydradb_password=hydradb_password, hydradb_database=hydradb_database,
         )
 
     builder = RetriCoCommunity(name="detect_communities")
@@ -964,6 +991,10 @@ def train_kg_model(
     memgraph_user: str = "",
     memgraph_password: str = "",
     memgraph_database: str = "memgraph",
+    hydradb_uri: str = "bolt://localhost:7687",
+    hydradb_user: str = "",
+    hydradb_password: str = "",
+    hydradb_database: str = "default",
     verbose: bool = False,
     store_config: BaseStoreConfig = None,
 ) -> PipeContext:
@@ -1006,6 +1037,8 @@ def train_kg_model(
             falkordb_graph=falkordb_graph, memgraph_uri=memgraph_uri,
             memgraph_user=memgraph_user, memgraph_password=memgraph_password,
             memgraph_database=memgraph_database,
+            hydradb_uri=hydradb_uri, hydradb_user=hydradb_user,
+            hydradb_password=hydradb_password, hydradb_database=hydradb_database,
         )
 
     builder = RetriCoModeling(name="train_kg_model")

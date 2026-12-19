@@ -37,7 +37,7 @@ class _BuilderBase:
 
     Provides three builder-level store setters — one per database category:
 
-    * ``graph_store(config)`` — graph database (Neo4j, FalkorDB, Memgraph)
+    * ``graph_store(config)`` — graph database (Neo4j, FalkorDB, Memgraph, HydraDB)
     * ``vector_store(type, **kw)`` — vector database (in_memory, faiss, qdrant)
     * ``chunk_store(type, **kw)`` — relational chunk storage (sqlite, postgres — planned)
 

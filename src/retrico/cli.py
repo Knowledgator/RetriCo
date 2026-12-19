@@ -40,7 +40,7 @@ def _save_config(store_cfg: Dict[str, Any]) -> None:
 def _store_options(fn):
     """Attach common store connection flags to a click command."""
     opts = [
-        click.option("--store-type", type=click.Choice(["falkordb_lite", "neo4j", "falkordb", "memgraph"]), default=None, help="Graph store backend."),
+        click.option("--store-type", type=click.Choice(["falkordb_lite", "neo4j", "falkordb", "memgraph", "hydradb"]), default=None, help="Graph store backend."),
         click.option("--falkordb-lite-db-path", default=None, help="FalkorDBLite database file path."),
         click.option("--falkordb-lite-graph", default=None, help="FalkorDBLite graph name."),
         click.option("--neo4j-uri", default=None, help="Neo4j bolt URI."),
@@ -53,6 +53,10 @@ def _store_options(fn):
         click.option("--memgraph-uri", default=None, help="Memgraph bolt URI."),
         click.option("--memgraph-user", default=None, help="Memgraph user."),
         click.option("--memgraph-password", default=None, help="Memgraph password."),
+        click.option("--hydradb-uri", default=None, help="HydraDB bolt URI."),
+        click.option("--hydradb-user", default=None, help="HydraDB user."),
+        click.option("--hydradb-password", default=None, help="HydraDB password or bearer token."),
+        click.option("--hydradb-database", default=None, help="HydraDB graph id (Bolt database)."),
     ]
     for opt in reversed(opts):
         fn = opt(fn)
@@ -137,7 +141,7 @@ def _echo_table(rows: List[Dict[str, Any]], columns: List[str] = None):
 def _prompt_store_connection() -> Dict[str, Any]:
     """Interactively prompt for store connection details."""
     store_type = click.prompt(
-        "Store type", type=click.Choice(["falkordb_lite", "neo4j", "falkordb", "memgraph"]),
+        "Store type", type=click.Choice(["falkordb_lite", "neo4j", "falkordb", "memgraph", "hydradb"]),
         default="falkordb_lite",
     )
     cfg: Dict[str, Any] = {"store_type": store_type}
@@ -157,6 +161,11 @@ def _prompt_store_connection() -> Dict[str, Any]:
         cfg["memgraph_uri"] = click.prompt("Memgraph URI", default="bolt://localhost:7687")
         cfg["memgraph_user"] = click.prompt("Memgraph user", default="")
         cfg["memgraph_password"] = click.prompt("Memgraph password", default="", hide_input=True)
+    elif store_type == "hydradb":
+        cfg["hydradb_uri"] = click.prompt("HydraDB URI", default="bolt://localhost:7687")
+        cfg["hydradb_user"] = click.prompt("HydraDB user", default="")
+        cfg["hydradb_password"] = click.prompt("HydraDB password", default="", hide_input=True)
+        cfg["hydradb_database"] = click.prompt("HydraDB database", default="default")
     return cfg
 
 
@@ -236,6 +245,10 @@ def connect(show, clear, **kwargs):
                 display["password"] = "****"
             if "neo4j_password" in display and display["neo4j_password"]:
                 display["neo4j_password"] = "****"
+            if "hydradb_password" in display and display["hydradb_password"]:
+                display["hydradb_password"] = "****"
+            if "memgraph_password" in display and display["memgraph_password"]:
+                display["memgraph_password"] = "****"
             click.echo(yaml.dump({"store": display}, default_flow_style=False, sort_keys=False).strip())
         return
 
