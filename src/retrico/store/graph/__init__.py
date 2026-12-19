@@ -45,10 +45,21 @@ def _create_memgraph(config: dict):
     )
 
 
+def _create_hydradb(config: dict):
+    from .hydradb_store import HydraDBGraphStore
+    return HydraDBGraphStore(
+        uri=config.get("hydradb_uri", "bolt://localhost:7687"),
+        user=config.get("hydradb_user", ""),
+        password=config.get("hydradb_password", ""),
+        database=config.get("hydradb_database", "default"),
+    )
+
+
 graph_store_registry.register("falkordb_lite", _create_falkordb_lite)
 graph_store_registry.register("neo4j", _create_neo4j)
 graph_store_registry.register("falkordb", _create_falkordb)
 graph_store_registry.register("memgraph", _create_memgraph)
+graph_store_registry.register("hydradb", _create_hydradb)
 
 
 def create_graph_store(config) -> BaseGraphStore:
@@ -60,6 +71,7 @@ def create_graph_store(config) -> BaseGraphStore:
     Neo4j keys: ``neo4j_uri``, ``neo4j_user``, ``neo4j_password``, ``neo4j_database``
     FalkorDB keys: ``falkordb_host``, ``falkordb_port``, ``falkordb_graph``
     Memgraph keys: ``memgraph_uri``, ``memgraph_user``, ``memgraph_password``, ``memgraph_database``
+    HydraDB keys: ``hydradb_uri``, ``hydradb_user``, ``hydradb_password``, ``hydradb_database``
     """
     from ..config import BaseStoreConfig
     if isinstance(config, BaseStoreConfig):

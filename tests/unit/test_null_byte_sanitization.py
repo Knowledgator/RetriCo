@@ -353,6 +353,36 @@ class TestMemgraphNullByteSanitization:
         assert params["label"] == "MemgraphEntity"
 
 
+class TestHydraDBNullByteSanitization:
+    """Test HydraDB null byte handling."""
+
+    def test_hydradb_sanitize_params(self):
+        from retrico.store.graph.hydradb_store import HydraDBGraphStore
+        sanitized = HydraDBGraphStore._sanitize_params({
+            "text": "Hello\x00HydraDB",
+            "rows": [{"label": "A\x00B"}],
+        })
+        assert sanitized["text"] == "HelloHydraDB"
+        assert sanitized["rows"][0]["label"] == "AB"
+
+    def test_hydradb_write_chunk_with_null_bytes(self):
+        from retrico.store.graph.hydradb_store import HydraDBGraphStore
+        store = HydraDBGraphStore()
+        mock_session = MagicMock()
+        mock_result = MagicMock()
+        mock_result.__iter__ = MagicMock(return_value=iter([]))
+        mock_session.run.return_value = mock_result
+        mock_session.__enter__ = MagicMock(return_value=mock_session)
+        mock_session.__exit__ = MagicMock(return_value=False)
+        store._driver = MagicMock()
+        store._driver.session.return_value = mock_session
+
+        store.write_chunk(Chunk(id="c1", document_id="d1", text="Hydra\x00text", index=0))
+        params = mock_session.run.call_args[0][1]
+        assert "\x00" not in params["rows"][0]["text"]
+        assert params["rows"][0]["text"] == "Hydratext"
+
+
 class TestEdgeCases:
     """Edge cases for null byte sanitization."""
 
